@@ -137,6 +137,90 @@ def test_schema_v2_identifiers_on_property_deletes_and_relationships(make_client
     assert sent_json(mock_api.last) == {"relationships": [{"type": "OWNS", "source": v2, "target": car}]}
 
 
+@pytest.mark.parametrize(
+    ("method", "item", "match"),
+    [
+        ("upsert_nodes", {"type": "Person"}, "external_id .* or id_key"),
+        ("upsert_nodes", {"external_id": "", "type": "Person"}, "external_id .* or id_key"),
+        ("upsert_nodes", {"type": "Person", "id_key": "email"}, "exactly one 'email' property"),
+        (
+            "upsert_nodes",
+            {"type": "Person", "id_key": "email", "properties": [{"type": "email", "value": ["a", "b"]}]},
+            "exactly one 'email' property",
+        ),
+        (
+            "upsert_nodes",
+            {"type": "Person", "id_key": "email", "properties": [{"type": "email", "external_value": "ref"}]},
+            "exactly one 'email' property",
+        ),
+        (
+            "upsert_nodes",
+            {
+                "type": "Person",
+                "id_key": "email",
+                "properties": [{"type": "email", "value": "a@x"}, {"type": "email", "value": "b@x"}],
+            },
+            "exactly one 'email' property",
+        ),
+        ("delete_nodes", {"type": "Person"}, "both id_key and id_value"),
+        ("delete_nodes", {"type": "Person", "id_key": "pid"}, "both id_key and id_value"),
+        ("delete_nodes", {"type": "Person", "id_value": 1}, "both id_key and id_value"),
+        ("delete_node_properties", {"type": "Person", "property_types": ["name"]}, "both id_key and id_value"),
+        (
+            "delete_node_property_metadata",
+            {"type": "Person", "id_key": "pid", "property_type": "name", "metadata_fields": ["source"]},
+            "both id_key and id_value",
+        ),
+        (
+            "upsert_relationships",
+            {"type": "OWNS", "source": {"type": "Person"}, "target": {"external_id": "kitt", "type": "Car"}},
+            "both id_key and id_value",
+        ),
+    ],
+)
+def test_incomplete_node_identifier_is_rejected(make_client, mock_api, method, item, match) -> None:
+    """A node needs external_id, or the complete IKG schema v2 identifier, before anything is sent."""
+    with pytest.raises(RequestValidationError, match=match):
+        getattr(make_client(CaptureClient), method)([item])
+    assert not mock_api.requests
+
+
+@pytest.mark.parametrize("id_value", [0, False, ""])
+def test_falsy_id_value_is_a_complete_identifier(make_client, mock_api, id_value) -> None:
+    """0, False and the empty string are values, not missing identifiers."""
+    make_client(CaptureClient).delete_nodes([{"type": "Person", "id_key": "pid", "id_value": id_value}])
+    assert sent_json(mock_api.last)["nodes"][0]["id_value"] == id_value
+
+
+@pytest.mark.parametrize(
+    ("method", "item"),
+    [
+        (
+            "upsert_nodes",
+            {"type": "Person", "id_key": "pid", "location": "east", "properties": [{"type": "pid", "value": 1}]},
+        ),
+        ("delete_nodes", {"type": "Person", "id_key": "pid", "id_value": 1, "location": "east"}),
+        (
+            "delete_node_properties",
+            {"type": "Person", "id_key": "pid", "id_value": 1, "location": "east", "property_types": ["name"]},
+        ),
+    ],
+)
+def test_schema_v2_node_with_location_is_rejected(make_client, mock_api, method, item) -> None:
+    """A location on a v2 node would select the per-location response shape and drop the v2 results."""
+    with pytest.raises(RequestValidationError, match="location is not supported"):
+        getattr(make_client(CaptureClient), method)([item])
+    assert not mock_api.requests
+
+
+def test_v1_node_with_id_key_keeps_its_location(make_client, mock_api) -> None:
+    """With external_id set the node is a v1 node: id_key is ignored by the API and location still routes it."""
+    mock_api.respond({"east": ["gid:node-1"]})
+    node = {"external_id": "ada", "id_key": "email", "type": "Person", "location": "east"}
+    results = make_client(CaptureClient).upsert_nodes([node])
+    assert results.by_location == {"east": ["gid:node-1"]}
+
+
 def test_id_key_longer_than_128_is_rejected(make_client) -> None:
     """id_key is limited to 128 characters."""
     with pytest.raises(RequestValidationError, match="index 0"):

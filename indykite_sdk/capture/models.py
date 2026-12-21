@@ -5,9 +5,9 @@ Spec: https://openapi.indykite.com/v1/capture.yaml
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from indykite_sdk._core.models import IKModel, IKResponseModel
 
@@ -55,6 +55,29 @@ LOCATION_DEFAULT = "__default"
 LOCATION_GLOBAL = "global"
 
 
+_V1_OR_V2 = "a node needs external_id (IKG schema v1) or {v2} (IKG schema v2)"
+_NO_V2_LOCATION = "location is not supported for a node identified by id_key (IKG schema v2)"
+
+
+class _NodeMatch(IKModel):
+    """Validates a node identified by ``external_id``, or by ``id_key`` and ``id_value``."""
+
+    external_id: _ExternalId | None = None
+    id_key: _IdKey | None = None
+    id_value: NodeIdValue | None = None
+    location: _Location | None = None
+
+    @model_validator(mode="after")
+    def _check_identifier(self) -> Self:
+        if self.external_id:
+            return self
+        if not self.id_key or self.id_value is None:
+            raise ValueError(_V1_OR_V2.format(v2="both id_key and id_value"))
+        if self.location is not None:
+            raise ValueError(_NO_V2_LOCATION)
+        return self
+
+
 class Metadata(IKModel):
     """Provenance metadata attached to a single property value."""
 
@@ -81,13 +104,14 @@ class Property(IKModel):
     metadata: Metadata | None = None
 
 
-class NodeRef(IKModel):
+class NodeRef(_NodeMatch):
     """A reference to an existing node.
 
     With IKG schema ``v1`` a node is identified by ``external_id`` and
     ``type``. With IKG schema ``v2`` it is identified by ``type``, ``id_key``
     (the name of the identifying property) and ``id_value`` (its value), and
-    ``external_id`` is left empty.
+    ``external_id`` is left empty. A reference needs one of the two complete
+    identifiers, and a ``v2`` reference cannot have a ``location``.
 
     On a composite IKG, ``location`` routes the node to the database of that
     location. A relationship has no location of its own: it lives in the
@@ -95,11 +119,7 @@ class NodeRef(IKModel):
     and in the global database when they differ.
     """
 
-    external_id: _ExternalId | None = None
-    id_key: _IdKey | None = None
-    id_value: NodeIdValue | None = None
     type: _NodeType
-    location: _Location | None = None
 
 
 class UpsertNode(IKModel):
@@ -118,8 +138,8 @@ class UpsertNode(IKModel):
     ``v2``, ``id_key`` is required instead: it names the property that
     identifies the node, and ``properties`` must hold exactly one property of
     that type, with a ``value`` that is a string, a number or a boolean.
-    ``external_id`` and ``location`` are not used, and properties with an
-    ``external_value`` are ignored::
+    ``external_id`` is not used, ``location`` is not supported, and properties
+    with an ``external_value`` are ignored::
 
         UpsertNode(
             type="Person",
@@ -141,6 +161,22 @@ class UpsertNode(IKModel):
     create_proxy: bool | None = None
     properties: list[Property] | None = None
 
+    @model_validator(mode="after")
+    def _check_identifier(self) -> Self:
+        if self.external_id:
+            return self
+        if not self.id_key:
+            raise ValueError(_V1_OR_V2.format(v2="id_key"))
+        if self.location is not None:
+            raise ValueError(_NO_V2_LOCATION)
+        matches = [prop for prop in self.properties or [] if prop.type == self.id_key]
+        if len(matches) != 1 or matches[0].value is None or isinstance(matches[0].value, list):
+            raise ValueError(
+                f"a node identified by id_key needs exactly one {self.id_key!r} property "
+                "with a string, number or boolean value"
+            )
+        return self
+
 
 class Relationship(IKModel):
     """A relationship between two existing nodes, optionally with properties."""
@@ -151,33 +187,25 @@ class Relationship(IKModel):
     properties: list[BaseProperty] | None = None
 
 
-class DeleteNodeProperties(IKModel):
+class DeleteNodeProperties(_NodeMatch):
     """Strip the named properties from a node; the node itself survives.
 
     The node is identified as in :class:`NodeRef`.
     """
 
-    external_id: _ExternalId | None = None
-    id_key: _IdKey | None = None
-    id_value: NodeIdValue | None = None
     type: _NodeType
     property_types: list[str] = Field(min_length=1, max_length=250)
-    location: _Location | None = None
 
 
-class DeleteNodePropertyMetadata(IKModel):
+class DeleteNodePropertyMetadata(_NodeMatch):
     """Strip metadata fields from one property; the property and its value survive.
 
     The node is identified as in :class:`NodeRef`.
     """
 
-    external_id: _ExternalId | None = None
-    id_key: _IdKey | None = None
-    id_value: NodeIdValue | None = None
     type: _NodeType
     property_type: str
     metadata_fields: list[str] = Field(min_length=1, max_length=250)
-    location: _Location | None = None
 
 
 class DeleteRelationshipProperties(IKModel):
