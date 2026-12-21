@@ -12,6 +12,7 @@ from indykite_sdk import (
     ETagMismatchError,
     RequestValidationError,
 )
+from indykite_sdk.config import ProjectError
 from tests.unit.conftest import sent_json
 
 PROJECT = {
@@ -488,3 +489,15 @@ def test_read_project_parses_ikg_schema_version(make_client, mock_api) -> None:
     mock_api.respond({**PROJECT, "ikg_schema_version": "v1"})
     project = make_client(ConfigClient).read_project("gid:project-1")
     assert project.ikg_schema_version == "v1"
+
+
+def test_read_project_parses_error(make_client, mock_api) -> None:
+    """A failed project setup comes back as a typed error; no error means None."""
+    mock_api.respond(
+        {**PROJECT, "ikg_status": "FAILED", "error": {"code": 4, "message": "the database does not exist"}}
+    )
+    project = make_client(ConfigClient).read_project("gid:project-1")
+    assert isinstance(project.error, ProjectError)
+    assert (project.error.code, project.error.message) == (4, "the database does not exist")
+    mock_api.respond(PROJECT)
+    assert make_client(ConfigClient).read_project("gid:project-1").error is None

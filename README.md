@@ -171,6 +171,21 @@ with CaptureClient() as client:
     print(results.by_location)  # {"east": ["gid:..."], "west": ["gid:..."], "global": ["gid:..."]}
 ```
 
+In a project with IKG schema `v2`, a node is identified by its `type` and the
+value of the property named by `id_key`, not by `external_id`. An upsert names
+the `id_key` and carries exactly one property of that type. References in
+deletes and relationships give `id_key` and `id_value` (a string, number or
+boolean). The results carry `type`, `id_key` and `id_value` instead of `id`.
+Locations are not supported in schema `v2`.
+
+```python
+with CaptureClient() as client:
+    client.upsert_nodes(
+        [{"type": "Person", "id_key": "email", "properties": [{"type": "email", "value": "ada@example.com"}]}]
+    )
+    client.delete_nodes([{"type": "Person", "id_key": "email", "id_value": "ada@example.com"}])
+```
+
 ### Read the graph with a knowledge query (ContX IQ)
 
 ```python

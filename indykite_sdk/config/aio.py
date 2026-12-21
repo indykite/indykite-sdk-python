@@ -111,7 +111,7 @@ class AsyncConfigClient(BaseAsyncClient):  # skipcq: PYL-R0904 - one method per 
 
         ``ikg_schema_version`` defaults to ``v1`` and cannot be changed after
         creation. :data:`~indykite_sdk.config.IkgSchemaVersion` lists the values
-        the API defines; only ``v1`` is accepted today.
+        the API defines; ``v2`` is available only behind a feature flag.
         """
         body = {
             "name": name,
@@ -662,7 +662,13 @@ class AsyncConfigClient(BaseAsyncClient):  # skipcq: PYL-R0904 - one method per 
         return await self._list("/event-sinks", ConfigResource, params, timeout)
 
     async def create_event_sink(self, body: dict[str, Any], *, timeout: Timeout = None) -> CreateResult:
-        """Create an event sink from its documented JSON body."""
+        """Create an event sink from its documented JSON body.
+
+        Routes are evaluated in order. When the send to one route fails, the
+        event is sent again later to every route it matches, including routes
+        that already received it. Set ``stop_processing`` on each route to
+        avoid these duplicates.
+        """
         return await self._create("/event-sinks", body, timeout)
 
     async def read_event_sink(
@@ -679,7 +685,13 @@ class AsyncConfigClient(BaseAsyncClient):  # skipcq: PYL-R0904 - one method per 
     async def update_event_sink(
         self, sink_id: str, body: dict[str, Any], *, etag: str, timeout: Timeout = None
     ) -> UpdateResult:
-        """Update an event sink (``If-Match`` guarded)."""
+        """Update an event sink (``If-Match`` guarded).
+
+        Routes are evaluated in order. When the send to one route fails, the
+        event is sent again later to every route it matches, including routes
+        that already received it. Set ``stop_processing`` on each route to
+        avoid these duplicates.
+        """
         return await self._update("/event-sinks", sink_id, body, etag, timeout)
 
     async def delete_event_sink(self, sink_id: str, *, etag: str, timeout: Timeout = None) -> DeleteResult:

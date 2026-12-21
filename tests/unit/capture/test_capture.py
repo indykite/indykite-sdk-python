@@ -51,7 +51,7 @@ def test_upsert_nodes_invalid_node_raises_validation_error(make_client) -> None:
     """Upsert nodes invalid node raises validation error."""
     client = make_client(CaptureClient)
     with pytest.raises(RequestValidationError, match="index 0"):
-        client.upsert_nodes([{"type": "Person"}])  # missing external_id
+        client.upsert_nodes([{"external_id": "ada", "type": "P"}])  # type too short
 
 
 def test_upsert_nodes_empty_batch_raises(make_client) -> None:
@@ -101,6 +101,46 @@ def test_deletes_delete_nodes_path(make_client, mock_api) -> None:
     client.delete_nodes([{"external_id": "ada", "type": "Person"}])
     assert mock_api.last.url.path == "/capture/v1/nodes/delete"
     assert sent_json(mock_api.last) == {"nodes": [{"external_id": "ada", "type": "Person"}]}
+
+
+def test_upsert_nodes_schema_v2_sends_id_key_and_parses_identifiers(make_client, mock_api) -> None:
+    """A v2 node is sent with id_key and no external_id; results carry type, id_key and id_value."""
+    mock_api.respond({"results": [{"type": "Person", "id_key": "email", "id_value": "ada@example.com"}]})
+    node = {"type": "Person", "id_key": "email", "properties": [{"type": "email", "value": "ada@example.com"}]}
+    results = make_client(CaptureClient).upsert_nodes([node])
+    assert sent_json(mock_api.last) == {"nodes": [node]}
+    result = results.results[0]
+    assert (result.id, result.type, result.id_key, result.id_value) == (None, "Person", "email", "ada@example.com")
+
+
+@pytest.mark.parametrize("id_value", ["ada", 42, 4.2, True])
+def test_delete_nodes_schema_v2_keeps_id_value_json_type(make_client, mock_api, id_value) -> None:
+    """id_value keeps its JSON type in the request and the response."""
+    mock_api.respond({"results": [{"type": "Person", "id_key": "pid", "id_value": id_value}]})
+    ref = {"type": "Person", "id_key": "pid", "id_value": id_value}
+    results = make_client(CaptureClient).delete_nodes([ref])
+    sent = sent_json(mock_api.last)["nodes"][0]["id_value"]
+    assert sent == id_value and type(sent) is type(id_value)
+    assert type(results.results[0].id_value) is type(id_value)
+
+
+def test_schema_v2_identifiers_on_property_deletes_and_relationships(make_client, mock_api) -> None:
+    """Property deletes and relationship endpoints accept v2 node identifiers."""
+    client = make_client(CaptureClient)
+    v2 = {"type": "Person", "id_key": "email", "id_value": "ada@example.com"}
+    client.delete_node_properties([{**v2, "property_types": ["name"]}])
+    assert sent_json(mock_api.last)["nodes"][0]["id_value"] == "ada@example.com"
+    client.delete_node_property_metadata([{**v2, "property_type": "name", "metadata_fields": ["source"]}])
+    assert sent_json(mock_api.last)["nodes"][0]["id_key"] == "email"
+    car = {"type": "Car", "id_key": "vin", "id_value": "VIN1"}
+    client.upsert_relationships([{"type": "OWNS", "source": v2, "target": car}])
+    assert sent_json(mock_api.last) == {"relationships": [{"type": "OWNS", "source": v2, "target": car}]}
+
+
+def test_id_key_longer_than_128_is_rejected(make_client) -> None:
+    """id_key is limited to 128 characters."""
+    with pytest.raises(RequestValidationError, match="index 0"):
+        make_client(CaptureClient).delete_nodes([{"type": "Person", "id_key": "k" * 129, "id_value": 1}])
 
 
 def test_deletes_delete_node_properties(make_client, mock_api) -> None:
