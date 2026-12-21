@@ -66,7 +66,7 @@ class AsyncCaptureClient(BaseAsyncClient):
         auto_chunk: bool = False,
         timeout: httpx.Timeout | float | None = None,
     ) -> BatchResults:
-        """Create or update nodes (``POST /nodes``)."""
+        """Create or update nodes (``POST /nodes``); see :meth:`CaptureClient.upsert_nodes`."""
         items = _ops.coerce_items(nodes, UpsertNode, "node")
         return await self._send_batches(
             _ops.batch_specs("/nodes", "nodes", items, auto_chunk=auto_chunk), timeout=timeout
@@ -79,7 +79,7 @@ class AsyncCaptureClient(BaseAsyncClient):
         auto_chunk: bool = False,
         timeout: httpx.Timeout | float | None = None,
     ) -> BatchResults:
-        """Delete whole nodes (``POST /nodes/delete``)."""
+        """Delete whole nodes (``POST /nodes/delete``); see :meth:`CaptureClient.delete_nodes`."""
         items = _ops.coerce_items(nodes, NodeRef, "node reference")
         return await self._send_batches(
             _ops.batch_specs("/nodes/delete", "nodes", items, auto_chunk=auto_chunk), timeout=timeout

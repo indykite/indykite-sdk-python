@@ -21,6 +21,7 @@ __all__ = [
     "DeleteNodePropertyMetadata",
     "DeleteRelationshipProperties",
     "Metadata",
+    "NodeIdValue",
     "NodeRef",
     "Property",
     "PropertyValue",
@@ -31,7 +32,12 @@ __all__ = [
 #: A capture property value: string, number, boolean, or an array of those.
 PropertyValue = str | int | float | bool | list[str | int | float | bool]
 
-_ExternalId = Annotated[str, Field(min_length=1, max_length=256)]
+#: The value of the ``id_key`` property that identifies a node with IKG schema
+#: ``v2``. It keeps its JSON type: a string, a number or a boolean.
+NodeIdValue = str | bool | int | float
+
+_ExternalId = Annotated[str, Field(max_length=256)]
+_IdKey = Annotated[str, Field(max_length=128)]
 _NodeType = Annotated[str, Field(min_length=2, max_length=64)]
 _Location = Annotated[str, Field(min_length=2, max_length=32)]
 _PropertyType = Annotated[str, Field(max_length=128)]
@@ -76,7 +82,12 @@ class Property(IKModel):
 
 
 class NodeRef(IKModel):
-    """A reference to an existing node by ``external_id`` and ``type``.
+    """A reference to an existing node.
+
+    With IKG schema ``v1`` a node is identified by ``external_id`` and
+    ``type``. With IKG schema ``v2`` it is identified by ``type``, ``id_key``
+    (the name of the identifying property) and ``id_value`` (its value), and
+    ``external_id`` is left empty.
 
     On a composite IKG, ``location`` routes the node to the database of that
     location. A relationship has no location of its own: it lives in the
@@ -84,7 +95,9 @@ class NodeRef(IKModel):
     and in the global database when they differ.
     """
 
-    external_id: _ExternalId
+    external_id: _ExternalId | None = None
+    id_key: _IdKey | None = None
+    id_value: NodeIdValue | None = None
     type: _NodeType
     location: _Location | None = None
 
@@ -101,12 +114,26 @@ class UpsertNode(IKModel):
             properties=[Property(type="email", value="millicent@example.com")],
         )
 
+    With IKG schema ``v1``, ``external_id`` is required. With IKG schema
+    ``v2``, ``id_key`` is required instead: it names the property that
+    identifies the node, and ``properties`` must hold exactly one property of
+    that type, with a ``value`` that is a string, a number or a boolean.
+    ``external_id`` and ``location`` are not used, and properties with an
+    ``external_value`` are ignored::
+
+        UpsertNode(
+            type="Person",
+            id_key="email",
+            properties=[Property(type="email", value="millicent@example.com")],
+        )
+
     ``create_proxy`` asks for a proxy of the node (external ID, type and
     location only) in the global database of a composite IKG. It is ignored for
     a node in the global location and in a request where no node has a location.
     """
 
-    external_id: _ExternalId
+    external_id: _ExternalId | None = None
+    id_key: _IdKey | None = None
     type: _NodeType
     is_identity: bool | None = None
     labels: list[str] | None = None
@@ -125,18 +152,28 @@ class Relationship(IKModel):
 
 
 class DeleteNodeProperties(IKModel):
-    """Strip the named properties from a node; the node itself survives."""
+    """Strip the named properties from a node; the node itself survives.
 
-    external_id: _ExternalId
+    The node is identified as in :class:`NodeRef`.
+    """
+
+    external_id: _ExternalId | None = None
+    id_key: _IdKey | None = None
+    id_value: NodeIdValue | None = None
     type: _NodeType
     property_types: list[str] = Field(min_length=1, max_length=250)
     location: _Location | None = None
 
 
 class DeleteNodePropertyMetadata(IKModel):
-    """Strip metadata fields from one property; the property and its value survive."""
+    """Strip metadata fields from one property; the property and its value survive.
 
-    external_id: _ExternalId
+    The node is identified as in :class:`NodeRef`.
+    """
+
+    external_id: _ExternalId | None = None
+    id_key: _IdKey | None = None
+    id_value: NodeIdValue | None = None
     type: _NodeType
     property_type: str
     metadata_fields: list[str] = Field(min_length=1, max_length=250)
@@ -154,9 +191,17 @@ class DeleteRelationshipProperties(IKModel):
 
 
 class BatchResult(IKResponseModel):
-    """Per-item result of a batch capture call."""
+    """Per-item result of a batch capture call.
+
+    With IKG schema ``v1``, ``id`` is the GID of the node or relationship. A
+    node upsert or delete with IKG schema ``v2`` fills ``type``, ``id_key``
+    and ``id_value`` instead.
+    """
 
     id: str | None = None
+    type: str | None = None
+    id_key: str | None = None
+    id_value: NodeIdValue | None = None
 
 
 class BatchResults(IKResponseModel):

@@ -84,7 +84,9 @@ class CaptureClient(BaseSyncClient):
         """Create or update nodes (``POST /nodes``).
 
         On a composite IKG a node with ``create_proxy`` also gets a proxy in
-        the global database.
+        the global database. With IKG schema ``v2`` each node needs an
+        ``id_key`` (see :class:`UpsertNode`) and each result has ``type``,
+        ``id_key`` and ``id_value`` instead of ``id``.
 
         Raises:
             RequestValidationError: invalid node payloads, or >250 items
@@ -101,7 +103,13 @@ class CaptureClient(BaseSyncClient):
         auto_chunk: bool = False,
         timeout: httpx.Timeout | float | None = None,
     ) -> BatchResults:
-        """Delete whole nodes (``POST /nodes/delete``)."""
+        """Delete whole nodes (``POST /nodes/delete``).
+
+        With IKG schema ``v2`` each node needs ``type``, ``id_key`` and
+        ``id_value``, and ``location`` is not supported. Each result then has
+        ``type``, ``id_key`` and ``id_value``; a node that did not exist is not
+        listed.
+        """
         items = _ops.coerce_items(nodes, NodeRef, "node reference")
         return self._send_batches(
             _ops.batch_specs("/nodes/delete", "nodes", items, auto_chunk=auto_chunk), timeout=timeout

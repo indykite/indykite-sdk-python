@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, ClassVar, Literal
 
 from indykite_sdk._core.credentials import Credentials
+from indykite_sdk._core.models import IKResponseModel
 from indykite_sdk.config.models.common import CreateResult, _ETagged
 from indykite_sdk.errors import CredentialsError
 
@@ -26,6 +27,7 @@ __all__ = [
     "KnowledgeQuery",
     "Organization",
     "Project",
+    "ProjectError",
     "ServiceAccount",
     "ServiceAccountCredential",
     "ServiceAccountCredentialCreated",
@@ -45,7 +47,7 @@ ApiPermission = Literal[
 ConfigStatus = Literal["ACTIVE", "INACTIVE", "DRAFT"]
 
 #: IKG schema version of a project; set once at creation (default ``v1``).
-#: ``v2`` is rejected until the platform supports it.
+#: ``v2`` is available only behind a feature flag.
 IkgSchemaVersion = Literal["v1", "v2"]
 
 #: Role of a service account.
@@ -70,8 +72,31 @@ class Organization(_AuditedResource):
     """The organization the service account belongs to."""
 
 
+class ProjectError(IKResponseModel):
+    """Why a project failed to be set up or updated.
+
+    ``code`` identifies the error and never changes its meaning:
+
+    - 1: unable to finish the database setup
+    - 2: unable to connect to the database
+    - 3: the database is already linked to another project
+    - 4: the database does not exist
+    - 5: the database does not meet the minimum requirements
+    - 6: unable to create the database
+    - 7: the database took too long to become ready
+    """
+
+    code: int | None = None
+    message: str | None = None
+
+
 class Project(_AuditedResource):
-    """A project with its own IKG instance."""
+    """A project with its own IKG instance.
+
+    ``error`` is set when the project failed to be set up or updated. The
+    project failed only when ``ikg_status`` is ``FAILED``; with ``ACTIVE``, the
+    last update failed and the project still uses the previous database.
+    """
 
     organization_id: str | None = None
     project_id: str | None = None
@@ -82,6 +107,7 @@ class Project(_AuditedResource):
     #: One of :data:`IkgSchemaVersion`; cannot change after creation.
     ikg_schema_version: str | None = None
     db_connection: dict[str, Any] | None = None
+    error: ProjectError | None = None
 
 
 class Application(_AuditedResource):
